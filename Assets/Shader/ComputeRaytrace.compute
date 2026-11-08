@@ -1,0 +1,65 @@
+#pragma kernel RayTracingBasic
+#include "Helpers/Ray.hlsl"
+
+typedef float3 Color;
+
+// Create a RenderTexture with enableRandomWrite flag and set it
+// with cs.SetTexture
+RWTexture2D<float4> Result;
+float Time;
+float3 CameraCenter;
+float3 Pixel00Loc;
+float3 DeltaU;
+float3 DeltaV;
+
+float3 HitSphere(float3 center, float radius, Ray ray)
+{
+    float3 relativeCenter = center - ray.origin;
+    float a = dot(ray.direction, ray.direction);
+    float b = -2 * dot(ray.direction, relativeCenter);
+    float c = dot(relativeCenter, relativeCenter) - pow(radius, 2);
+    float discriminant = b*b - 4*a*c;
+    if (discriminant < 0) {
+        return -1.0;
+    }
+    return (-b - sqrt(discriminant) ) / (2.0*a);
+}
+
+Ray CreateRay(float3 origin, float3 direction)
+{
+    Ray ray;
+    ray.origin = origin;
+    ray.direction = direction;
+    return ray;
+}
+
+Color WriteColor(Ray ray)
+{
+    float t = HitSphere(float3(0, 0, -1), 0.5, ray);
+    if (t > 0) {
+        float3 hit = normalize(ray.at(t) - float3(0, 0, -1));
+        return 0.5*Color(hit.x + 1, hit.y + 1, hit.z + 1);
+    }
+    float3 unitDir = normalize(ray.direction);
+    float a = 0.5 * (unitDir.y + 1);
+    Color background = (1 - a) * Color(1.0, 1.0, 1.0) + a * Color(0.5, 0.7, 1.0);
+    return background;
+}
+
+
+[numthreads(8,8,1)]
+void RayTracingBasic (uint3 fragCoord : SV_DispatchThreadID)
+{
+    // Get fragCoord in the new screen space
+    float3 newFragCoord = Pixel00Loc + fragCoord.x * DeltaU + fragCoord.y * DeltaV;
+    
+    // Get ray direction then write a color at that ray
+    float3 rayDirection = newFragCoord - CameraCenter;
+    Ray ray = CreateRay(CameraCenter, rayDirection);
+
+    
+    Color color = WriteColor(ray);
+    
+    Result[fragCoord.xy] = float4(color, 1.0);
+}
+
