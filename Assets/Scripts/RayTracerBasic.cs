@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -16,6 +18,8 @@ public class RayTracerBasic : MonoBehaviour
     private Camera mainCamera;
 
     private static int renderTexCS = Shader.PropertyToID("Result");
+
+    private GraphicsBuffer graphicsBuffer;
 
     void Start()
     {
@@ -39,7 +43,7 @@ public class RayTracerBasic : MonoBehaviour
     void Update()
     {
         SetShaderParameters();
-        computeShader.SetFloat("Time", Time.time);
+        CreateSpheres();
         computeShader.Dispatch(kernel, screenWidth / 8, screenHeight / 8, 1);
     }
 
@@ -47,19 +51,21 @@ public class RayTracerBasic : MonoBehaviour
     {
         float focalLength = Camera.FieldOfViewToFocalLength(mainCamera.fieldOfView, 24f);
         
-        // Converting raw resolution to a virtual viewport with smaller size.
-        Vector3 viewportV = new Vector3(0, 2.0f, 0);
-        Vector3 viewportU = new Vector3(2.0f * (1920.0f / 1080), 0, 0);
-        Vector3 deltaU = viewportU / screenWidth;
-        Vector3 deltaV = viewportV / screenHeight;
-        Vector3 viewportBottomLeft =
-            mainCamera.transform.position - new Vector3(0, 0, 1) - viewportU / 2 - viewportV / 2;
-        Vector3 pixel00 = viewportBottomLeft + 0.5f * (deltaU + deltaV);
-        
+        // No longer need this, we convert to NDC in shader -> transform to world space
+        // Vector3 pixel00 = viewportBottomLeft + 0.5f * (deltaU + deltaV);
+
         computeShader.SetTexture(kernel, renderTexCS, rtTarget);
         computeShader.SetVector("CameraCenter", mainCamera.transform.position);
-        computeShader.SetVector("Pixel00Loc", pixel00);
-        computeShader.SetVector("DeltaU", deltaU);
-        computeShader.SetVector("DeltaV", deltaV);
+        computeShader.SetFloat("Time", Time.time);
+        computeShader.SetMatrix("InverseMatrix", mainCamera.projectionMatrix.inverse);
+        computeShader.SetMatrix("CameraToWorldMatrix", mainCamera.cameraToWorldMatrix);
+        computeShader.SetInt("ScreenWidth", screenWidth);
+        computeShader.SetInt("ScreenHeight", screenHeight);
+    }
+
+    void CreateSpheres()
+    {
+        Sphere[] spheres = FindObjectsByType<Sphere>();        
+        
     }
 }
