@@ -2,7 +2,9 @@ using UnityEngine;
 
 public class Sphere : MonoBehaviour
 {
+    [HideInInspector]
     public float radius;
+    [HideInInspector]
     public Vector3 center;
 
     void Start()

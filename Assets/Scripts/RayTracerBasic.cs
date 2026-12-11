@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,6 +13,9 @@ public class RayTracerBasic : MonoBehaviour
     [Header("Settings")]
     [SerializeField] private int screenWidth;
     [SerializeField] private int screenHeight;
+    [SerializeField] private int samplesPerPixel;
+    [SerializeField] private int frame;
+    [SerializeField] private int maxBounce;
 
     private RenderTexture rtTarget; // The render texture we will write from
     private int kernel;
@@ -19,7 +23,13 @@ public class RayTracerBasic : MonoBehaviour
 
     private static int renderTexCS = Shader.PropertyToID("Result");
 
-    private GraphicsBuffer graphicsBuffer;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SphereData
+    {
+        public Vector3 position;
+        public float radius;
+    }
+    private GraphicsBuffer spheresBuffer;
 
     void Start()
     {
@@ -29,6 +39,7 @@ public class RayTracerBasic : MonoBehaviour
         rtTarget = new RenderTexture(screenWidth, screenHeight, 0, RenderTextureFormat.ARGB32)
         {
             enableRandomWrite = true,
+            filterMode = FilterMode.Point
         };
         rtTarget.Create();
         
@@ -45,12 +56,11 @@ public class RayTracerBasic : MonoBehaviour
         SetShaderParameters();
         CreateSpheres();
         computeShader.Dispatch(kernel, screenWidth / 8, screenHeight / 8, 1);
+        frame++;
     }
 
     void SetShaderParameters()
     {
-        float focalLength = Camera.FieldOfViewToFocalLength(mainCamera.fieldOfView, 24f);
-        
         // No longer need this, we convert to NDC in shader -> transform to world space
         // Vector3 pixel00 = viewportBottomLeft + 0.5f * (deltaU + deltaV);
 
@@ -61,11 +71,36 @@ public class RayTracerBasic : MonoBehaviour
         computeShader.SetMatrix("CameraToWorldMatrix", mainCamera.cameraToWorldMatrix);
         computeShader.SetInt("ScreenWidth", screenWidth);
         computeShader.SetInt("ScreenHeight", screenHeight);
+        computeShader.SetInt("SamplesPerPixel", samplesPerPixel);
+        computeShader.SetInt("Frame", frame);
+        computeShader.SetInt("MaxBounce", maxBounce);
     }
 
     void CreateSpheres()
     {
-        Sphere[] spheres = FindObjectsByType<Sphere>();        
-        
+        Sphere[] spheres = FindObjectsByType<Sphere>();
+        SphereData[] sphereDatas = new SphereData[spheres.Length];
+        for (int i = 0; i < spheres.Length; i++)
+        {
+            sphereDatas[i] =  new SphereData()
+            {
+                position = spheres[i].center,
+                radius = spheres[i].radius
+            };
+        }
+        if (spheresBuffer == null)
+        {
+            spheresBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, spheres.Length, Marshal.SizeOf(typeof(SphereData)));
+        }
+
+        spheresBuffer.SetData(sphereDatas);
+        computeShader.SetBuffer(kernel, "Spheres", spheresBuffer);
+        computeShader.SetInt("NumSpheres", spheres.Length);
+    }
+
+    private void OnDestroy()
+    {
+        spheresBuffer.Release();
+        spheresBuffer = null;
     }
 }

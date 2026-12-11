@@ -1,6 +1,7 @@
 #pragma kernel RayTracingBasic
 #include "Helpers/Ray.hlsl"
 #include "Helpers/DataTypes.hlsl"
+#include "Helpers/Random.hlsl"
 
 typedef float3 Color;
 
@@ -10,6 +11,9 @@ RWTexture2D<float4> Result;
 float Time;
 int ScreenWidth;
 int ScreenHeight;
+int SamplesPerPixel;
+int Frame;
+int MaxBounce;
 float3 CameraCenter;
 matrix InverseMatrix;
 matrix CameraToWorldMatrix;
@@ -62,8 +66,8 @@ HitRecord GetClosestHit(Ray ray) {
     closestHit.didHit = false;
     for (int i = 0; i < NumSpheres; i++) {
         Sphere sphere = Spheres[i];
-        HitRecord rec = HitSphere(sphere.center, sphere.radius, ray, 0, closestHit.t);
-        if (rec.didHit && rec.t < closestHit.t) {
+        HitRecord rec = HitSphere(sphere.center, sphere.radius, ray, 0.001, closestHit.t);
+        if (rec.didHit) {
             closestHit = rec;
         }
     }
@@ -71,16 +75,29 @@ HitRecord GetClosestHit(Ray ray) {
     return closestHit;
 }
 
-Color WriteColor(Ray ray)
+Color WriteColor(Ray ray, uint seed)
 {
-    HitRecord closestHit = GetClosestHit(ray);
-    if (closestHit.didHit) {
-        return 0.5 * (closestHit.normal + float3 (1,1,1));
-    }
+    // sky color
     float3 unitDir = normalize(ray.direction);
     float a = 0.5 * (unitDir.y + 1);
     Color background = (1 - a) * Color(1.0, 1.0, 1.0) + a * Color(0.5, 0.7, 1.0);
-    return background;
+    
+    // Set the base color as the background, so our lighting is the sky
+    Color accumulatedColor = background;
+    Ray bounceRay = ray;
+    for (int bounce = 0; bounce < MaxBounce; bounce++)
+    {
+        // Every time the ray bounce, we reduce the strength in half
+        HitRecord closestHit = GetClosestHit(bounceRay);
+        if (!closestHit.didHit) break;
+        float3 unitVec = RandomUnitGaussianVector(seed);
+        if (dot(unitVec, closestHit.normal) <= 0.0) // ensure bounce vector is purely upper hemisphere
+            unitVec = -unitVec;
+        bounceRay = CreateRay(closestHit.position, unitVec);
+            
+        accumulatedColor *= 0.5;
+    }
+    return accumulatedColor;
 }
 
 float3 GetWorldFragCoord(uint3 fragCoord) {
@@ -99,14 +116,26 @@ float3 GetWorldFragCoord(uint3 fragCoord) {
 [numthreads(8,8,1)]
 void RayTracingBasic (uint3 fragCoord : SV_DispatchThreadID)
 {
-    float3 worldFragCoord = GetWorldFragCoord(fragCoord);
+    uint randomSeed = fragCoord.y * ScreenWidth + fragCoord.x;
+    NextRandom(randomSeed);
+    randomSeed += Frame * 719393;
     
-    // Get ray direction then write a color at that ray. From camera to pixel
-    float3 rayDirection = worldFragCoord - CameraCenter;
-    Ray ray = CreateRay(CameraCenter, rayDirection);
 
-    Color color = WriteColor(ray);
+    // Anti-aliasing: Simple SSAA
+    // We get a random offset within a square [-0.5, 0.5]. Then point the ray to that part within the pixel.
+    // So imagine edge of sphere cut through this pixel. We sample random rays and say 40% hit circle and 60% hit outside.
+    // So we just accumulate the colors of all those samples then average it out.
+    Color accumulatedColor = Color(0,0,0);
+    for (int sample = 0; sample < SamplesPerPixel; sample++)
+    {
+        float3 offset = float3(RandomValue(randomSeed) - 0.5f, RandomValue(randomSeed) - 0.5f, 0);
+        float3 fragSample = fragCoord + offset;
+        float3 worldFragCoord = GetWorldFragCoord(fragSample);
+        float3 rayDirection = worldFragCoord - CameraCenter;
+        Ray ray = CreateRay(CameraCenter, rayDirection);
+        accumulatedColor += WriteColor(ray, randomSeed);
+    }
     
-    Result[fragCoord.xy] = float4(color, 1.0);
+    Result[fragCoord.xy] = float4(accumulatedColor * (1.0f / SamplesPerPixel), 1.0);
 }
 
