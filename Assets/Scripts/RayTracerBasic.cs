@@ -28,6 +28,7 @@ public class RayTracerBasic : MonoBehaviour
     {
         public Vector3 position;
         public float radius;
+        public RayTraceMaterial material;
     }
     private GraphicsBuffer spheresBuffer;
 
@@ -85,7 +86,8 @@ public class RayTracerBasic : MonoBehaviour
             sphereDatas[i] =  new SphereData()
             {
                 position = spheres[i].center,
-                radius = spheres[i].radius
+                radius = spheres[i].radius,
+                material = spheres[i].material
             };
         }
         if (spheresBuffer == null)

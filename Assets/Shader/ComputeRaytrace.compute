@@ -22,13 +22,13 @@ matrix CameraToWorldMatrix;
 StructuredBuffer<Sphere> Spheres;
 int NumSpheres;
 
-HitRecord HitSphere(float3 center, float radius, Ray ray, float tMin, float tMax)
+HitRecord HitSphere(Sphere sphere, Ray ray, float tMin, float tMax)
 {
-    HitRecord hitRec;
-    float3 relativeCenter = center - ray.origin;
+    HitRecord hitRec = (HitRecord)0;
+    float3 relativeCenter = sphere.center - ray.origin;
     float a = pow(length(ray.direction), 2);
     float h = dot(ray.direction, relativeCenter);
-    float c = pow(length(relativeCenter), 2) - pow(radius, 2);
+    float c = pow(length(relativeCenter), 2) - pow(sphere.radius, 2);
     float discriminant = h*h - a*c;
     if (discriminant < 0) {
         hitRec.didHit = false;
@@ -46,9 +46,10 @@ HitRecord HitSphere(float3 center, float radius, Ray ray, float tMin, float tMax
     }
     hitRec.t = root;
     hitRec.position = ray.at(hitRec.t);
-    float3 normal = (hitRec.position - center) / radius;
+    float3 normal = (hitRec.position - sphere.center) / sphere.radius;
     hitRec.setNormal(ray, normal);
     hitRec.didHit = true;
+    hitRec.material = sphere.material;
     return hitRec;
 }
 
@@ -60,14 +61,15 @@ Ray CreateRay(float3 origin, float3 direction)
     return ray;
 }
 
+// Genuinely cast a ray in some direction and check where it hits.
 HitRecord GetClosestHit(Ray ray) {
-    HitRecord closestHit;
+    HitRecord closestHit = (HitRecord)0;
     closestHit.t = 1.#INF;
     closestHit.didHit = false;
     for (int i = 0; i < NumSpheres; i++) {
         Sphere sphere = Spheres[i];
-        HitRecord rec = HitSphere(sphere.center, sphere.radius, ray, 0.001, closestHit.t);
-        if (rec.didHit) {
+        HitRecord rec = HitSphere(sphere, ray, 0.001, closestHit.t);
+        if (rec.didHit) { // dont need to check bounds here, but in the future maybe (for meshes)
             closestHit = rec;
         }
     }
@@ -83,19 +85,24 @@ Color WriteColor(Ray ray, uint seed)
     Color background = (1 - a) * Color(1.0, 1.0, 1.0) + a * Color(0.5, 0.7, 1.0);
     
     // Set the base color as the background, so our lighting is the sky
-    Color accumulatedColor = background;
+    Color accumulatedColor = 1;
     Ray bounceRay = ray;
     for (int bounce = 0; bounce < MaxBounce; bounce++)
     {
         // Every time the ray bounce, we reduce the strength in half
         HitRecord closestHit = GetClosestHit(bounceRay);
         if (!closestHit.didHit) break;
-        float3 unitVec = RandomUnitGaussianVector(seed);
-        if (dot(unitVec, closestHit.normal) <= 0.0) // ensure bounce vector is purely upper hemisphere
-            unitVec = -unitVec;
-        bounceRay = CreateRay(closestHit.position, unitVec);
-            
-        accumulatedColor *= 0.5;
+
+        // Get random bounce ray
+        float3 diffuse = RandomUnitGaussianVector(seed);
+        if (dot(diffuse, closestHit.normal) <= 0.0) // ensure bounce vector is purely upper hemisphere
+            diffuse = -diffuse;
+        diffuse = normalize(closestHit.normal + diffuse);
+        float3 specular = reflect(bounceRay.direction, closestHit.normal);
+        bounceRay = CreateRay(closestHit.position, lerp(diffuse, specular, closestHit.material.specularAmount));
+        float3 albedo = closestHit.material.albedo;
+        
+        accumulatedColor *= albedo;
     }
     return accumulatedColor;
 }
@@ -119,7 +126,6 @@ void RayTracingBasic (uint3 fragCoord : SV_DispatchThreadID)
     uint randomSeed = fragCoord.y * ScreenWidth + fragCoord.x;
     NextRandom(randomSeed);
     randomSeed += Frame * 719393;
-    
 
     // Anti-aliasing: Simple SSAA
     // We get a random offset within a square [-0.5, 0.5]. Then point the ray to that part within the pixel.
@@ -135,7 +141,8 @@ void RayTracingBasic (uint3 fragCoord : SV_DispatchThreadID)
         Ray ray = CreateRay(CameraCenter, rayDirection);
         accumulatedColor += WriteColor(ray, randomSeed);
     }
-    
-    Result[fragCoord.xy] = float4(accumulatedColor * (1.0f / SamplesPerPixel), 1.0);
+    accumulatedColor *= 1.0f / SamplesPerPixel;
+    accumulatedColor = sqrt(accumulatedColor);
+    Result[fragCoord.xy] = float4(accumulatedColor, 1.0);
 }
 

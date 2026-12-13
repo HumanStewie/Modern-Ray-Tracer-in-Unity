@@ -1,7 +1,13 @@
+struct Material
+{
+    float3 albedo;
+    float specularAmount;
+}; 
 
 struct Sphere {
     float3 center;
     float radius;
+    Material material;
 };
 
 struct Triangle {
@@ -15,6 +21,7 @@ struct HitRecord {
     float3 position;
     float3 normal;
     float t;
+    Material material;
     bool frontFace;
     bool didHit;
     void setNormal(Ray ray, float3 outwardNormal) {
@@ -22,3 +29,4 @@ struct HitRecord {
         normal = frontFace ? outwardNormal : -outwardNormal;
     }
 };
+
