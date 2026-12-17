@@ -32,8 +32,18 @@ float3 RandomVector(inout uint state, float min, float max)
     return float3(min + RandomValue(state) * range, min + RandomValue(state) * range, min + RandomValue(state) * range);
 }
 
-// Gaussian Distribution - Guarantee map x,y,z to N[0, 1)
+// Gaussian Distribution - Guarantee map x,y,z to N[0, 1) (maps in the unit sphere)
+float3 RandomUnitGaussianVectorHemisphere(inout uint state, float3 normal)
+{
+    float3 random = normalize(float3(RandomValueNormalDistribution(state), RandomValueNormalDistribution(state), RandomValueNormalDistribution(state)));
+    if (dot(random, normal) <= 0) // ensure bounce vector is purely upper hemisphere
+        random = -random;
+    return random;
+}
+
+// Get vector on unit sphere
 float3 RandomUnitGaussianVector(inout uint state)
 {
-    return normalize(float3(RandomValueNormalDistribution(state), RandomValueNormalDistribution(state), RandomValueNormalDistribution(state)));
+    float3 random = normalize(float3(RandomValueNormalDistribution(state), RandomValueNormalDistribution(state), RandomValueNormalDistribution(state)));
+    return random;
 }

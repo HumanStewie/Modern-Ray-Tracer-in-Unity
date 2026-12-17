@@ -13,15 +13,15 @@ public class RayTracerBasic : MonoBehaviour
     [Header("Settings")]
     [SerializeField] private int screenWidth;
     [SerializeField] private int screenHeight;
-    [SerializeField] private int samplesPerPixel;
+    [SerializeField] private int samplesPerPixelPerFrame;
     [SerializeField] private int frame;
-    [SerializeField] private int maxBounce;
+    [SerializeField] private int maxBouncePerFrame;
 
-    private RenderTexture rtTarget; // The render texture we will write from
+    private RenderTexture rtTarget; // The render texture we will monte carlo average.
     private int kernel;
     private Camera mainCamera;
 
-    private static int renderTexCS = Shader.PropertyToID("Result");
+    private static int renderTexCS = Shader.PropertyToID("Result"); // Where to write our shit to
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SphereData
@@ -37,17 +37,15 @@ public class RayTracerBasic : MonoBehaviour
         if (Camera.main != null)
             mainCamera = Camera.main;
         
-        rtTarget = new RenderTexture(screenWidth, screenHeight, 0, RenderTextureFormat.ARGB32)
+        rtTarget = new RenderTexture(screenWidth, screenHeight, 0, RenderTextureFormat.ARGBFloat)
         {
             enableRandomWrite = true,
             filterMode = FilterMode.Point
         };
         rtTarget.Create();
         
-        kernel = computeShader.FindKernel("RayTracingBasic");
-        
         SetShaderParameters();
-        
+        CreateSpheres();
         rawImage.texture = rtTarget;
     }
 
@@ -55,7 +53,6 @@ public class RayTracerBasic : MonoBehaviour
     void Update()
     {
         SetShaderParameters();
-        CreateSpheres();
         computeShader.Dispatch(kernel, screenWidth / 8, screenHeight / 8, 1);
         frame++;
     }
@@ -65,16 +62,16 @@ public class RayTracerBasic : MonoBehaviour
         // No longer need this, we convert to NDC in shader -> transform to world space
         // Vector3 pixel00 = viewportBottomLeft + 0.5f * (deltaU + deltaV);
 
-        computeShader.SetTexture(kernel, renderTexCS, rtTarget);
+        computeShader.SetTexture(kernel, renderTexCS, rtTarget); // Where to output
         computeShader.SetVector("CameraCenter", mainCamera.transform.position);
         computeShader.SetFloat("Time", Time.time);
         computeShader.SetMatrix("InverseMatrix", mainCamera.projectionMatrix.inverse);
         computeShader.SetMatrix("CameraToWorldMatrix", mainCamera.cameraToWorldMatrix);
         computeShader.SetInt("ScreenWidth", screenWidth);
         computeShader.SetInt("ScreenHeight", screenHeight);
-        computeShader.SetInt("SamplesPerPixel", samplesPerPixel);
+        computeShader.SetInt("SamplesPerPixel", samplesPerPixelPerFrame);
         computeShader.SetInt("Frame", frame);
-        computeShader.SetInt("MaxBounce", maxBounce);
+        computeShader.SetInt("MaxBounce", maxBouncePerFrame);
     }
 
     void CreateSpheres()

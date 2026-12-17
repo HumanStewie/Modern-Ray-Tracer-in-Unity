@@ -8,11 +8,9 @@ public class Sphere : MonoBehaviour
     public Vector3 center;
     public RayTraceMaterial material;
 
-    void Start()
+    void Awake()
     {
         center = transform.position;
         radius = transform.localScale.x * 0.5f;
-        material = new RayTraceMaterial();
-        material.Initialize();
     }
 }

@@ -77,36 +77,53 @@ HitRecord GetClosestHit(Ray ray) {
     return closestHit;
 }
 
-Color WriteColor(Ray ray, uint seed)
+Color TraceLight(Ray ray, uint seed)
 {
-    // sky color
-    float3 unitDir = normalize(ray.direction);
-    float a = 0.5 * (unitDir.y + 1);
-    Color background = (1 - a) * Color(1.0, 1.0, 1.0) + a * Color(0.5, 0.7, 1.0);
+    Color incomingLight = 0;
     
-    // Set the base color as the background, so our lighting is the sky
     Color accumulatedColor = 1;
     Ray bounceRay = ray;
-    for (int bounce = 0; bounce < MaxBounce; bounce++)
+    bool allBounces = true;
+    for (int bounce = 0; bounce <= MaxBounce; bounce++)
     {
-        // Every time the ray bounce, we reduce the strength in half
         HitRecord closestHit = GetClosestHit(bounceRay);
-        if (!closestHit.didHit) break;
+        if (closestHit.didHit) {
+            Material material = closestHit.material;
 
-        // Get random bounce ray
-        float3 diffuse = RandomUnitGaussianVector(seed);
-        if (dot(diffuse, closestHit.normal) <= 0.0) // ensure bounce vector is purely upper hemisphere
-            diffuse = -diffuse;
-        diffuse = normalize(closestHit.normal + diffuse);
-        float3 specular = reflect(bounceRay.direction, closestHit.normal);
-        bounceRay = CreateRay(closestHit.position, lerp(diffuse, specular, closestHit.material.specularAmount));
-        float3 albedo = closestHit.material.albedo;
+            // See if this bounce is specular
+            bool isSpecular = material.specProbability >= RandomValue(seed); // picking random rays to be specular and let monte carlo approximation does its job
         
-        accumulatedColor *= albedo;
+            // Get random bounce ray
+            float3 diffuse = RandomUnitGaussianVector(seed);
+            diffuse = normalize(closestHit.normal + diffuse);
+
+            float3 specular = normalize(reflect(bounceRay.direction, closestHit.normal));
+            specular = specular + material.roughness * RandomUnitGaussianVector(seed);
+            if (dot(specular, closestHit.normal) <= 0.0) {
+                break;
+            }
+                
+            bounceRay = CreateRay(closestHit.position, lerp(diffuse, specular, material.smoothness * isSpecular));
+            bounceRay.direction = normalize(bounceRay.direction);
+            float3 albedo = float3(material.albedo.x, material.albedo.y, material.albedo.z);
+            
+            accumulatedColor *= albedo;
+        }
+        else {
+            // Calculate incoming light with our bounce ray rather than camera ray so we get the warping on the edge of circle (think of this yourself)
+            float a = 0.5 * (bounceRay.direction.y + 1);
+            incomingLight += ((1 - a) * Color(1.0, 1.0, 1.0) + a * Color(0.5, 0.7, 1.0)) * accumulatedColor;
+            allBounces = false;
+            break;
+        }
     }
-    return accumulatedColor;
+    if (allBounces)
+        return 0;
+    
+    return incomingLight;
 }
 
+// Using Camera View matrix to turn our NDC coordinates into world space pixels
 float3 GetWorldFragCoord(uint3 fragCoord) {
     // Get uv with an offset so we sample the middle of the pixel, rather than the corner (since fragcoord samples corner)
     float2 uv = float2(fragCoord.xy + 0.5) / float2(float(ScreenWidth), float(ScreenHeight));
@@ -131,18 +148,20 @@ void RayTracingBasic (uint3 fragCoord : SV_DispatchThreadID)
     // We get a random offset within a square [-0.5, 0.5]. Then point the ray to that part within the pixel.
     // So imagine edge of sphere cut through this pixel. We sample random rays and say 40% hit circle and 60% hit outside.
     // So we just accumulate the colors of all those samples then average it out.
-    Color accumulatedColor = Color(0,0,0);
+    // This is also how a Monte Carlo path tracer work. We actually shoot out a bunch of random rays and we trace those paths!
+    Color accumulatedLight = Color(0,0,0);
     for (int sample = 0; sample < SamplesPerPixel; sample++)
     {
         float3 offset = float3(RandomValue(randomSeed) - 0.5f, RandomValue(randomSeed) - 0.5f, 0);
         float3 fragSample = fragCoord + offset;
         float3 worldFragCoord = GetWorldFragCoord(fragSample);
-        float3 rayDirection = worldFragCoord - CameraCenter;
-        Ray ray = CreateRay(CameraCenter, rayDirection);
-        accumulatedColor += WriteColor(ray, randomSeed);
+
+        Ray ray = CreateRay(CameraCenter, worldFragCoord - CameraCenter);
+        ray.direction = normalize(ray.direction);
+        accumulatedLight += TraceLight(ray, randomSeed);
     }
-    accumulatedColor *= 1.0f / SamplesPerPixel;
-    accumulatedColor = sqrt(accumulatedColor);
-    Result[fragCoord.xy] = float4(accumulatedColor, 1.0);
+    accumulatedLight *= 1.0f / SamplesPerPixel;
+    
+    Result[fragCoord.xy] = lerp(Result[fragCoord.xy], float4(accumulatedLight, 1.0), 1.0/(float)Frame);
 }
 

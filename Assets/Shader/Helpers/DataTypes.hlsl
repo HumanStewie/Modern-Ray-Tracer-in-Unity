@@ -1,7 +1,10 @@
 struct Material
 {
-    float3 albedo;
-    float specularAmount;
+    float4 albedo;
+    float smoothness;
+    float specProbability;
+    float roughness;
+    float IOR;
 }; 
 
 struct Sphere {

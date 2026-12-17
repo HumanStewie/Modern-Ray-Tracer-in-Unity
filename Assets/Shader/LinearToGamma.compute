@@ -1,0 +1,13 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel Gamma
+
+// Create a RenderTexture with enableRandomWrite flag and set it
+// with cs.SetTexture
+RWTexture2D<float4> Result;
+RWTexture2D<float4> TextureToConvert;
+
+[numthreads(8,8,1)]
+void Gamma (uint3 id : SV_DispatchThreadID)
+{
+    Result[id.xy] = float4(TextureToConvert[id.xy]);
+}
